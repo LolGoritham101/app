@@ -12,7 +12,7 @@ Firebase Authentication and Realtime Database now replace the planned Supabase/P
 - API TypeScript build passes. Frontend production build passes.
 - **12 unit tests pass.** One Firebase transaction integration test is skipped until the Auth and RTDB emulators run.
 - API and frontend production builds pass.
-- Firebase project ID and web app config are saved in local `.env`. The RTDB URL and Admin service-account credential are still missing, so the backend is not connected or end-to-end testable yet.
+- Firebase project ID, web app config, and RTDB URL are saved in local `.env`. The local Admin service-account file is now configured by path and ignored by Git. Hosting URLs are still missing, so the hosted backend and Telegram Mini App are not end-to-end connected yet.
 
 ## Milestones
 
@@ -28,7 +28,7 @@ Firebase Authentication and Realtime Database now replace the planned Supabase/P
 
 ## Still needed to connect Firebase and run the app
 
-Add the Realtime Database URL to `FIREBASE_DATABASE_URL` and `VITE_FIREBASE_DATABASE_URL`, plus the Admin service-account JSON to `FIREBASE_SERVICE_ACCOUNT_JSON` in the ignored root `.env`. Keep the service-account JSON private and out of chat. Also set `WEBAPP_URL`, `PUBLIC_API_URL`, and `VITE_API_URL` for the chosen local/deployed URLs.
+The local `.env` now points to the service-account JSON file with `FIREBASE_SERVICE_ACCOUNT_PATH`; Git ignores that exact file. For Render, add the JSON securely as an environment secret or use a managed service identity. Set `WEBAPP_URL`, `PUBLIC_API_URL`, and `VITE_API_URL` for the chosen local/deployed URLs.
 
 ## Notes
 
@@ -36,3 +36,4 @@ Add the Realtime Database URL to `FIREBASE_DATABASE_URL` and `VITE_FIREBASE_DATA
 - No Firebase Analytics SDK is initialized. The Mini App makes no continuous leaderboard/history listeners; history and ranks load only when opened, and the own-user listener pauses while the app is hidden.
 - The emulator test requires Firebase CLI and Java. No Java runtime is installed in this environment.
 - The former PostgreSQL schema and pool were removed as part of the requested Firebase switch.
+

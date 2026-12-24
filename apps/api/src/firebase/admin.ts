@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getDatabase } from 'firebase-admin/database';
 import { config } from '../config';
 
 const emulatorMode = Boolean(process.env.FIREBASE_DATABASE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST);
-const serviceAccount = config.firebaseServiceAccountJson ? JSON.parse(config.firebaseServiceAccountJson) as {
+const serviceAccountContent = config.firebaseServiceAccountJson || (config.firebaseServiceAccountPath
+  ? readFileSync(config.firebaseServiceAccountPath, 'utf8')
+  : '');
+const serviceAccount = serviceAccountContent ? JSON.parse(serviceAccountContent) as {
   project_id: string;
   client_email: string;
   private_key: string;
