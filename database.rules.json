@@ -1,0 +1,33 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "refuels": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "leaderboard": {
+      ".read": "auth != null",
+      ".write": false,
+      ".indexOn": ["points"]
+    },
+    "reminders": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["nextReminderAt"]
+    },
+    "referrals": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["status"]
+    }
+  }
+}

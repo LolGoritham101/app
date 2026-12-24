@@ -1,0 +1,9 @@
+﻿.env
+.env.*
+!.env.example
+node_modules/
+dist/
+*.tsbuildinfo
+.firebase/
+firebase-debug.log
+ui-debug.log
