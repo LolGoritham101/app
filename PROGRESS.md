@@ -8,10 +8,11 @@ Firebase Authentication and Realtime Database now replace the planned Supabase/P
 
 ## Current status
 
-- **6 of 9 milestones implemented (67%); runtime setup is incomplete.**
+- **6 of 9 milestones implemented (67%); Firebase connection details are partly configured.**
 - API TypeScript build passes. Frontend production build passes.
-- **11 unit tests pass.** One Firebase transaction integration test is skipped until the Auth and RTDB emulators run.
-- A Firebase project is not configured, so the app is not connected or end-to-end testable yet.
+- **12 unit tests pass.** One Firebase transaction integration test is skipped until the Auth and RTDB emulators run.
+- API and frontend production builds pass.
+- Firebase project ID and web app config are saved in local `.env`. The RTDB URL and Admin service-account credential are still missing, so the backend is not connected or end-to-end testable yet.
 
 ## Milestones
 
@@ -19,18 +20,19 @@ Firebase Authentication and Realtime Database now replace the planned Supabase/P
 2. [x] Firebase Admin/client setup, RTDB security rules, and emulator configuration.
 3. [x] Telegram HMAC login to Firebase custom auth; Firebase ID token verification; server-side RTDB refuel, profile, history, and leaderboard API.
 4. [x] Telegraf webhook, `/start`, one-time referrals, `/invite`, `/stop`, and timezone-aware reminders moved to RTDB.
-5. [x] React Mini App Firebase sign-in and realtime user, history, and leaderboard listeners.
-6. [x] Server-time cooldown, local-day progress reset, daily tap cap, and streak logic.
+5. [x] React Mini App Firebase sign-in and user-state listener; history and leaderboard load on demand. Includes a points snapshot button.
+6. [x] Server-time cooldown, local-day progress reset, daily tap cap, streak logic, and one points snapshot per 24 hours.
 7. [~] Rules/auth/refuel unit tests pass. RTDB concurrent-write integration test is written but needs Firebase emulators.
 8. [ ] Firebase, Render, Vercel, and BotFather deployment guide.
 9. [ ] Final security/error-handling review and README.
 
-## Needed to connect a Firebase project
+## Still needed to connect Firebase and run the app
 
-Fill the blank Firebase entries in the ignored root `.env`: `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`, `FIREBASE_SERVICE_ACCOUNT_JSON`, and the five `VITE_FIREBASE_*` values. Keep the service-account JSON private and out of chat. Also set `WEBAPP_URL`, `PUBLIC_API_URL`, and `VITE_API_URL` for the chosen local/deployed URLs.
+Add the Realtime Database URL to `FIREBASE_DATABASE_URL` and `VITE_FIREBASE_DATABASE_URL`, plus the Admin service-account JSON to `FIREBASE_SERVICE_ACCOUNT_JSON` in the ignored root `.env`. Keep the service-account JSON private and out of chat. Also set `WEBAPP_URL`, `PUBLIC_API_URL`, and `VITE_API_URL` for the chosen local/deployed URLs.
 
 ## Notes
 
 - RTDB keeps the latest user state in a transaction and writes refuel history to its own path through a small pending-event record, avoiding an ever-growing transaction payload.
+- No Firebase Analytics SDK is initialized. The Mini App makes no continuous leaderboard/history listeners; history and ranks load only when opened, and the own-user listener pauses while the app is hidden.
 - The emulator test requires Firebase CLI and Java. No Java runtime is installed in this environment.
 - The former PostgreSQL schema and pool were removed as part of the requested Firebase switch.

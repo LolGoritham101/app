@@ -3,6 +3,7 @@ import { firebaseAuth, firebaseDb } from './firebase/admin';
 import { requireAuth, verifyTelegramInitData } from './auth';
 import { processRefuel } from './firebase/refuel';
 import { syncReminder } from './firebase/reminders';
+import { flushPendingPoints, PointsSyncRejected, syncPointsSnapshot } from './firebase/points';
 import { RefuelRejected } from './refuelRules';
 import { freshUser, publicUser, userUid, validTimezone, type StoredUser } from './firebase/users';
 
@@ -45,8 +46,22 @@ authed.get('/me', async (req, res, next) => {
     const snapshot = await firebaseDb.ref(`users/${req.userId}`).once('value');
     const user = snapshot.val() as StoredUser | null;
     if (!user) return res.status(404).json({ error: 'user_not_found' });
+    await flushPendingPoints(req.userId!);
     res.json({ user: publicUser(req.userId!, user, Date.now()) });
   } catch (error) { next(error); }
+});
+
+authed.post('/points/sync', async (req, res, next) => {
+  try {
+    res.json(await syncPointsSnapshot(req.userId!));
+  } catch (error) {
+    if (error instanceof PointsSyncRejected) {
+      return res.status(429).json({ error: error.message, retryAfterSeconds: error.retryAfterSeconds });
+    }
+    if (error instanceof Error && error.message === 'user_not_found') return res.status(404).json({ error: 'user_not_found' });
+    if (error instanceof Error && error.message === 'points_sync_conflict') return res.status(409).json({ error: 'points_sync_conflict' });
+    next(error);
+  }
 });
 
 authed.post('/refuel', async (req, res, next) => {
@@ -91,9 +106,10 @@ authed.get('/history', async (req, res, next) => {
 authed.get('/leaderboard', async (_req, res, next) => {
   try {
     const snapshot = await firebaseDb.ref('leaderboard').orderByChild('points').limitToLast(100).once('value');
-    const rows = Object.values((snapshot.val() ?? {}) as Record<string, { username: string | null; points: number; streak: number; dailyMl: number }>)
+    const rows = Object.entries((snapshot.val() ?? {}) as Record<string, { username: string | null; points: number; streak: number; dailyMl: number }>)
+      .map(([uid, user]) => ({ uid, ...user }))
       .sort((a, b) => b.points - a.points || b.streak - a.streak)
-      .map((user) => ({ username: user.username, points: user.points, streak: user.streak, daily_ml: user.dailyMl }));
+      .map((user) => ({ uid: user.uid, username: user.username, points: user.points, streak: user.streak, daily_ml: user.dailyMl }));
     res.json({ leaderboard: rows });
   } catch (error) { next(error); }
 });

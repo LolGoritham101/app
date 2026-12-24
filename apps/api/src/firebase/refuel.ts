@@ -80,5 +80,11 @@ export async function processRefuel(uid: string) {
     dailyStreakBonus: Math.max(0, event.points - 10),
     tapsToday: saved.dailyTaps,
     cooldownSeconds: 1800,
+    refuel: {
+      id: event.id,
+      ml: event.ml,
+      points: event.points,
+      created_at: new Date(event.createdAt).toISOString(),
+    },
   };
 }

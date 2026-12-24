@@ -14,6 +14,12 @@
         ".write": false
       }
     },
+    "pointSnapshots": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
     "leaderboard": {
       ".read": "auth != null",
       ".write": false,

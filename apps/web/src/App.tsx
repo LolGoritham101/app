@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getHistory, getLeaderboard, getMe, login, refuel, type Leader, type Refuel as RefuelRecord, type User } from './api';
-import { watchHistory, watchLeaderboard, watchUser } from './realtime';
+import { useEffect, useState } from 'react';
+import { getHistory, getLeaderboard, login, refuel, syncPoints, type Leader, type Refuel as RefuelRecord, type User } from './api';
+import { watchUser } from './realtime';
 
 type Screen = 'today' | 'history' | 'leaderboard';
 
@@ -8,6 +8,12 @@ function clock(seconds: number): string {
   const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
   const secs = (seconds % 60).toString().padStart(2, '0');
   return `${mins}:${secs}`;
+}
+
+function syncClock(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours ? `${hours}h ${minutes}m` : `${Math.max(1, minutes)}m`;
 }
 
 function formatTime(date: string, timezone: string): string {
@@ -48,21 +54,18 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('today');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncSeconds, setSyncSeconds] = useState(0);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [leadersLoaded, setLeadersLoaded] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
 
-  const loadPanels = useCallback(async (authToken: string) => {
-    const [me, events, leaderboard] = await Promise.all([getMe(authToken), getHistory(authToken), getLeaderboard(authToken)]);
-    setUser(me.user);
-    setSeconds(me.user.cooldown_seconds);
-    setHistory(events.history);
-    setLeaders(leaderboard.leaderboard);
-  }, []);
-
   useEffect(() => {
     let active = true;
-    const unsubscribe: Array<() => void> = [];
+    let stopUser: (() => void) | undefined;
+    let resultUid = '';
     const webApp = window.Telegram?.WebApp;
     webApp?.ready();
     webApp?.expand();
@@ -71,29 +74,62 @@ export default function App() {
       return () => { active = false; };
     }
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const startUserListener = () => {
+      stopUser?.();
+      stopUser = undefined;
+      if (document.visibilityState !== 'visible') return;
+      stopUser = watchUser(resultUid, (nextUser) => {
+        if (!active) return;
+        setUser(nextUser);
+        setSeconds(nextUser.cooldown_seconds);
+        setSyncSeconds(nextUser.points_sync_cooldown_seconds);
+        setLoading(false);
+      }, (error) => {
+        if (!active) return;
+        setFailure(error.message);
+        setLoading(false);
+      });
+    };
     void login(webApp.initData, timezone)
       .then(async (result) => {
         if (!active) return;
+        resultUid = result.uid;
         setToken(result.token);
-        await loadPanels(result.token);
-        if (!active) return;
-        unsubscribe.push(watchUser(result.uid, (nextUser) => setUser(nextUser), (error) => setFailure(error.message)));
-        unsubscribe.push(watchHistory(result.uid, (nextHistory) => setHistory(nextHistory), (error) => setFailure(error.message)));
-        unsubscribe.push(watchLeaderboard((nextLeaders) => setLeaders(nextLeaders), (error) => setFailure(error.message)));
+        startUserListener();
+        document.addEventListener('visibilitychange', startUserListener);
       })
       .catch((error: unknown) => { if (active) setFailure(error instanceof Error ? error.message : 'Could not sign in.'); })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active && !stopUser) setLoading(false); });
     return () => {
       active = false;
-      unsubscribe.forEach((stop) => stop());
+      stopUser?.();
+      document.removeEventListener('visibilitychange', startUserListener);
     };
-  }, [loadPanels]);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    if (screen === 'history' && !historyLoaded) {
+      void getHistory(token).then((result) => { setHistory(result.history); setHistoryLoaded(true); })
+        .catch((error: unknown) => setFailure(error instanceof Error ? error.message : 'History could not load.'));
+    }
+    if (screen === 'leaderboard' && !leadersLoaded) {
+      void getLeaderboard(token).then((result) => { setLeaders(result.leaderboard); setLeadersLoaded(true); })
+        .catch((error: unknown) => setFailure(error instanceof Error ? error.message : 'Leaderboard could not load.'));
+    }
+  }, [screen, token, historyLoaded, leadersLoaded]);
 
   useEffect(() => {
     if (seconds <= 0) return;
     const timer = window.setInterval(() => setSeconds((current) => Math.max(0, current - 1)), 1000);
     return () => window.clearInterval(timer);
   }, [seconds > 0]);
+
+  useEffect(() => {
+    if (syncSeconds <= 0) return;
+    const timer = window.setInterval(() => setSyncSeconds((current) => Math.max(0, current - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [syncSeconds > 0]);
 
   useEffect(() => {
     if (!notice) return;
@@ -119,6 +155,10 @@ export default function App() {
         cooldown_seconds: result.cooldownSeconds,
       } : current);
       setSeconds(result.cooldownSeconds ?? 1800);
+      if (historyLoaded) setHistory((current) => [result.refuel, ...current.filter((item) => item.id !== result.refuel.id)].slice(0, 20));
+      if (leadersLoaded) setLeaders((current) => current.map((leader) => leader.uid === result.user.id
+        ? { ...leader, points: result.user.points, streak: result.user.streak, daily_ml: result.user.daily_ml }
+        : leader).sort((a, b) => b.points - a.points || b.streak - a.streak));
       setNotice(`+${result.earned} points${result.dailyStreakBonus ? ` · +${result.dailyStreakBonus} streak bonus` : ''}`);
       window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
     } catch (error) {
@@ -126,6 +166,22 @@ export default function App() {
       if (issue.retryAfterSeconds) setSeconds(issue.retryAfterSeconds);
       setFailure(issue.message || 'Could not log this refill. Please try again.');
     } finally { setBusy(false); }
+  };
+
+  const handleSyncPoints = async () => {
+    if (!token || syncBusy || syncSeconds > 0) return;
+    setSyncBusy(true);
+    setFailure('');
+    try {
+      const result = await syncPoints(token);
+      setUser((current) => current ? { ...current, points: result.points } : current);
+      setSyncSeconds(Math.max(0, Math.ceil((result.nextSyncAt - Date.now()) / 1000)));
+      setNotice(`Daily points snapshot saved · ${result.points.toLocaleString()} pts`);
+    } catch (error) {
+      const issue = error as Error & { retryAfterSeconds?: number };
+      if (issue.retryAfterSeconds) setSyncSeconds(issue.retryAfterSeconds);
+      setFailure(issue.message || 'Points could not sync. Try again later.');
+    } finally { setSyncBusy(false); }
   };
 
   if (loading) return <div className="loading-screen"><div className="loader-drop"><DropIcon /></div><span>Getting your day ready…</span></div>;
@@ -175,7 +231,7 @@ export default function App() {
     </section>
 
     <section className="stats-row">
-      <article className="stat-card points-card"><div className="stat-head"><span className="stat-icon coin-icon">✦</span><span className="stat-label">YOUR POINTS</span><span className="stat-arrow">↗</span></div><div className="stat-value">{(user?.points ?? 0).toLocaleString()}<small> pts</small></div><div className="stat-sub">A little progress adds up.</div></article>
+      <article className="stat-card points-card"><div className="stat-head"><span className="stat-icon coin-icon">✦</span><span className="stat-label">YOUR POINTS</span><span className="stat-arrow">↗</span></div><div className="stat-value">{(user?.points ?? 0).toLocaleString()}<small> pts</small></div><div className="stat-sub">A little progress adds up.</div><button className="daily-sync" onClick={handleSyncPoints} disabled={syncBusy || syncSeconds > 0}>{syncBusy ? 'Saving snapshot…' : syncSeconds > 0 ? `Sync again in ${syncClock(syncSeconds)}` : 'Save today’s snapshot'}<span>{syncSeconds > 0 ? '24H' : 'SYNC'}</span></button></article>
       <article className="stat-card streak-card"><div className="stat-head"><span className="stat-icon flame-icon">✦</span><span className="stat-label">CURRENT STREAK</span><span className="stat-arrow">↗</span></div><div className="stat-value">{user?.streak ?? 0}<small> days</small></div><div className="stat-sub">Show up again tomorrow.</div></article>
     </section>
 

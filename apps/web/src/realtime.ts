@@ -1,6 +1,6 @@
-import { limitToLast, onValue, orderByChild, query, ref } from 'firebase/database';
+import { onValue, ref } from 'firebase/database';
 import { firebaseDb } from './firebase';
-import type { Leader, Refuel, User } from './api';
+import type { User } from './api';
 
 type StoredUser = {
   username: string | null;
@@ -13,6 +13,7 @@ type StoredUser = {
   remindersEnabled: boolean;
   reminderTime: string;
   lastRefuelAt: number | null;
+  lastPointsSyncAt?: number | null;
 };
 
 function todayIn(timezone: string): string {
@@ -34,6 +35,7 @@ export function watchUser(uid: string, onUser: (user: User) => void, onError: (e
     const yesterday = previous.toISOString().slice(0, 10);
     const activeStreak = stored.dailyDate === today || stored.dailyDate === yesterday ? stored.streak : 0;
     const cooldown = stored.lastRefuelAt == null ? 0 : Math.max(0, Math.ceil((stored.lastRefuelAt + 1_800_000 - now) / 1000));
+    const syncCooldown = stored.lastPointsSyncAt == null ? 0 : Math.max(0, Math.ceil((stored.lastPointsSyncAt + 86_400_000 - now) / 1000));
     onUser({
       id: uid,
       username: stored.username,
@@ -47,25 +49,7 @@ export function watchUser(uid: string, onUser: (user: User) => void, onError: (e
       reminder_time: stored.reminderTime,
       last_refuel_at: stored.lastRefuelAt == null ? null : new Date(stored.lastRefuelAt).toISOString(),
       cooldown_seconds: cooldown,
+      points_sync_cooldown_seconds: syncCooldown,
     });
   }, (error) => onError(error));
-}
-
-export function watchHistory(uid: string, onHistory: (history: Refuel[]) => void, onError: (error: Error) => void): () => void {
-  return onValue(ref(firebaseDb, `refuels/${uid}`), (snapshot) => {
-    const records = Object.values((snapshot.val() ?? {}) as Record<string, { id: string; ml: number; points: number; createdAt: number }>);
-    onHistory(records.sort((a, b) => b.createdAt - a.createdAt).map((item) => ({
-      id: item.id, ml: item.ml, points: item.points, created_at: new Date(item.createdAt).toISOString(),
-    })));
-  }, onError);
-}
-
-export function watchLeaderboard(onLeaders: (leaders: Leader[]) => void, onError: (error: Error) => void): () => void {
-  const leadersQuery = query(ref(firebaseDb, 'leaderboard'), orderByChild('points'), limitToLast(100));
-  return onValue(leadersQuery, (snapshot) => {
-    const rows = Object.values((snapshot.val() ?? {}) as Record<string, { username: string | null; points: number; streak: number; dailyMl: number }>);
-    onLeaders(rows.sort((a, b) => b.points - a.points || b.streak - a.streak).map((item) => ({
-      username: item.username, points: item.points, streak: item.streak, daily_ml: item.dailyMl,
-    })));
-  }, onError);
 }

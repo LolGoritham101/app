@@ -14,6 +14,8 @@ export type StoredUser = {
   remindersEnabled: boolean;
   reminderTime: string;
   lastReminderDate: string | null;
+  lastPointsSyncAt?: number | null;
+  pendingPointSnapshots?: Record<string, { id: string; points: number; createdAt: number }>;
   pendingRefuels?: Record<string, RefuelEntry>;
   referralRewards?: Record<string, boolean>;
 };
@@ -47,7 +49,8 @@ export function freshUser(telegramId: number, username: string | null, timezone:
   return {
     telegramId, username, timezone, points: 0, streak: 0, dailyMl: 0,
     dailyDate: dateInTimezone(now, timezone), dailyTaps: 0, lastRefuelAt: null,
-    remindersEnabled: true, reminderTime: '09:00', lastReminderDate: null, pendingRefuels: {},
+    remindersEnabled: true, reminderTime: '09:00', lastReminderDate: null,
+    lastPointsSyncAt: null, pendingPointSnapshots: {}, pendingRefuels: {},
   };
 }
 
@@ -71,5 +74,8 @@ export function publicUser(uid: string, user: StoredUser, now: number) {
     reminder_time: user.reminderTime,
     last_refuel_at: user.lastRefuelAt === null ? null : new Date(user.lastRefuelAt).toISOString(),
     cooldown_seconds: seconds,
+    points_sync_cooldown_seconds: user.lastPointsSyncAt == null
+      ? 0
+      : Math.max(0, Math.ceil((user.lastPointsSyncAt + 24 * 60 * 60_000 - now) / 1000)),
   };
 }
