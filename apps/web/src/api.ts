@@ -52,6 +52,11 @@ export async function login(initData: string, timezone: string): Promise<{ token
   return { token: await credential.user.getIdToken(), uid: result.uid };
 }
 
+export const ensureProfile = (token: string, timezone: string) => request<{ user: User }>('/auth/profile', token, {
+  method: 'POST',
+  body: JSON.stringify({ timezone }),
+});
+
 export const getHistory = (token: string) => request<{ history: Refuel[] }>('/history?limit=20', token);
 export const getLeaderboard = (token: string) => request<{ leaderboard: Leader[] }>('/leaderboard', token);
 export const refuel = (token: string) => request<{ user: User; earned: number; dailyStreakBonus: number; tapsToday: number; cooldownSeconds: number; refuel: Refuel }>('/refuel', token, { method: 'POST' });

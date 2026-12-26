@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 export type RefuelEntry = { id: string; ml: 250; points: number; createdAt: number };
 export type StoredUser = {
-  telegramId: number;
+  telegramId: number | null;
   username: string | null;
   timezone: string;
   points: number;
@@ -45,7 +45,7 @@ export function previousDate(date: string): string {
   return value.toISOString().slice(0, 10);
 }
 
-export function freshUser(telegramId: number, username: string | null, timezone: string, now: number): StoredUser {
+export function freshUser(telegramId: number | null, username: string | null, timezone: string, now: number): StoredUser {
   return {
     telegramId, username, timezone, points: 0, streak: 0, dailyMl: 0,
     dailyDate: dateInTimezone(now, timezone), dailyTaps: 0, lastRefuelAt: null,

@@ -14,6 +14,10 @@ export function nextReminderAt(reminderTime: string, timezone: string, after = D
 }
 
 export async function syncReminder(uid: string, user: Pick<StoredUser, 'telegramId' | 'timezone' | 'remindersEnabled' | 'reminderTime'>): Promise<void> {
+  if (user.telegramId === null) {
+    await firebaseDb.ref(`reminders/${uid}`).remove();
+    return;
+  }
   await firebaseDb.ref(`reminders/${uid}`).set({
     uid,
     telegramId: user.telegramId,

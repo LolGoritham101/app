@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { getHistory, getLeaderboard, login, refuel, syncPoints, type Leader, type Refuel as RefuelRecord, type User } from './api';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { ensureProfile, getHistory, getLeaderboard, login, refuel, syncPoints, type Leader, type Refuel as RefuelRecord, type User } from './api';
+import AuthScreen from './AuthScreen';
+import { firebaseAuth } from './firebase';
 import { watchUser } from './realtime';
 
 type Screen = 'today' | 'history' | 'leaderboard';
@@ -69,10 +72,6 @@ export default function App() {
     const webApp = window.Telegram?.WebApp;
     webApp?.ready();
     webApp?.expand();
-    if (!webApp?.initData) {
-      setLoading(false);
-      return () => { active = false; };
-    }
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const startUserListener = () => {
       stopUser?.();
@@ -90,18 +89,47 @@ export default function App() {
         setLoading(false);
       });
     };
-    void login(webApp.initData, timezone)
-      .then(async (result) => {
+    const activateAccount = (uid: string, idToken: string) => {
+      resultUid = uid;
+      setToken(idToken);
+      setFailure('');
+      startUserListener();
+      document.addEventListener('visibilitychange', startUserListener);
+    };
+    let unsubscribeAuth: (() => void) | undefined;
+    if (webApp?.initData) {
+      void login(webApp.initData, timezone)
+        .then((result) => { if (active) activateAccount(result.uid, result.token); })
+        .catch((error: unknown) => { if (active) setFailure(error instanceof Error ? error.message : 'Could not sign in.'); })
+        .finally(() => { if (active && !stopUser) setLoading(false); });
+    } else {
+      unsubscribeAuth = onAuthStateChanged(firebaseAuth, async (account) => {
         if (!active) return;
-        resultUid = result.uid;
-        setToken(result.token);
-        startUserListener();
-        document.addEventListener('visibilitychange', startUserListener);
-      })
-      .catch((error: unknown) => { if (active) setFailure(error instanceof Error ? error.message : 'Could not sign in.'); })
-      .finally(() => { if (active && !stopUser) setLoading(false); });
+        if (!account) {
+          stopUser?.();
+          stopUser = undefined;
+          resultUid = '';
+          setToken('');
+          setUser(null);
+          setFailure('');
+          setLoading(false);
+          return;
+        }
+        setLoading(true);
+        try {
+          const idToken = await account.getIdToken();
+          await ensureProfile(idToken, timezone);
+          if (active) activateAccount(account.uid, idToken);
+        } catch (error) {
+          if (active) setFailure(error instanceof Error ? error.message : 'Could not load your account.');
+        } finally {
+          if (active) setLoading(false);
+        }
+      });
+    }
     return () => {
       active = false;
+      unsubscribeAuth?.();
       stopUser?.();
       document.removeEventListener('visibilitychange', startUserListener);
     };
@@ -186,13 +214,17 @@ export default function App() {
 
   if (loading) return <div className="loading-screen"><div className="loader-drop"><DropIcon /></div><span>Getting your day ready…</span></div>;
 
-  if (!window.Telegram?.WebApp?.initData) return <div className="launch-screen">
+  const isTelegram = Boolean(window.Telegram?.WebApp?.initData);
+
+  if (!isTelegram && failure && !token) return <div className="launch-screen">
     <div className="launch-mark"><DropIcon size={32} /></div>
-    <span className="eyebrow">YOUR DAILY WATER RITUAL</span>
-    <h1>Make every glass<br />a little victory.</h1>
-    <p>HTOWO runs inside Telegram. Open the bot and tap the button to start tracking.</p>
-    <div className="launch-foot">A calmer habit, one refill at a time.</div>
+    <span className="eyebrow">COULDN’T CONNECT</span>
+    <h1>Your water story<br />is waiting.</h1>
+    <p>{failure}</p>
+    <button className="refuel-button retry-button" onClick={() => window.location.reload()}>Try again</button>
   </div>;
+
+  if (!isTelegram && !token) return <AuthScreen />;
 
   if (failure && !token) return <div className="launch-screen">
     <div className="launch-mark"><DropIcon size={32} /></div>
@@ -208,7 +240,7 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><DropIcon size={19} /></div><span>HTOWO</span></div>
       <div className="today-date"><span className="online-dot" /> TODAY <b>·</b> YOUR HYDRATION</div>
-      <div className="avatar">{user?.username?.[0]?.toUpperCase() ?? 'H'}</div>
+      {isTelegram ? <div className="avatar">{user?.username?.[0]?.toUpperCase() ?? 'H'}</div> : <button className="signout-button" onClick={() => void signOut(firebaseAuth)}>Sign out</button>}
     </header>
 
     <section className="welcome-row">

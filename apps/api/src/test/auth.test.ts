@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { verifyTelegramInitData } from '../telegramInitData';
 import { userUid } from '../firebase/users';
+import { isValidFirebaseUid } from '../firebaseUid';
 
 const botToken = 'test-bot-token-not-a-real-secret';
 const now = 1_800_000_000;
@@ -38,4 +39,12 @@ test('Firebase user IDs are stable and do not expose the Telegram ID', () => {
   assert.notEqual(userUid(123456), userUid(123457));
   assert.match(userUid(123456), /^tg_[a-f0-9]{32}$/);
   assert.ok(!userUid(123456).includes('123456'));
+});
+
+test('Firebase UID policy accepts provider accounts and Telegram IDs only as safe path keys', () => {
+  assert.equal(isValidFirebaseUid(userUid(123456)), true);
+  assert.equal(isValidFirebaseUid('firebaseUser_123-abc'), true);
+  assert.equal(isValidFirebaseUid('bad/path'), false);
+  assert.equal(isValidFirebaseUid('user.with.dot'), false);
+  assert.equal(isValidFirebaseUid('a'.repeat(129)), false);
 });

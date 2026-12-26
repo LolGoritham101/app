@@ -41,6 +41,24 @@ router.post('/auth/telegram', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+authed.post('/auth/profile', async (req, res, next) => {
+  try {
+    const uid = req.userId!;
+    const account = await firebaseAuth.getUser(uid);
+    const requestedTimezone = validTimezone(req.body?.timezone) ?? 'UTC';
+    const displayName = account.displayName?.trim().replace(/^@/, '').slice(0, 32) || null;
+    const userRef = firebaseDb.ref(`users/${uid}`);
+    const result = await userRef.transaction((current: Partial<StoredUser> | null) => {
+      if (current) return current;
+      return freshUser(null, displayName, requestedTimezone, Date.now());
+    }, undefined, false);
+    const user = result.snapshot.val() as StoredUser | null;
+    if (!user) return res.status(500).json({ error: 'user_initialization_failed' });
+    if (user.telegramId !== null) await syncReminder(uid, user);
+    res.json({ user: publicUser(uid, user, Date.now()) });
+  } catch (error) { next(error); }
+});
+
 authed.get('/me', async (req, res, next) => {
   try {
     const snapshot = await firebaseDb.ref(`users/${req.userId}`).once('value');

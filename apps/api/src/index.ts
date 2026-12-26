@@ -15,7 +15,8 @@ app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-7', le
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 async function start(): Promise<void> {
-  await attachBot(app);
+  const botEnabled = process.env.HTOWO_DISABLE_BOT !== 'true';
+  if (botEnabled) await attachBot(app);
   app.use(router);
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error('Request failed', error);
@@ -23,7 +24,7 @@ async function start(): Promise<void> {
   });
   app.listen(config.port, () => {
     console.log(`HTOWO API listening on ${config.port}`);
-    startReminderScheduler();
+    if (botEnabled) startReminderScheduler();
   });
 }
 
